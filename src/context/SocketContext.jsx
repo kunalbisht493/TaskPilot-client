@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
+import { useAuth } from './AuthContext';
 
 const SocketContext = createContext(null);
 
@@ -32,7 +33,7 @@ export function getSocket() {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
-      autoConnect: true,
+      autoConnect: false,
       auth: getStoredHandshakeAuth(),
     });
   }
@@ -46,8 +47,11 @@ export function updateSocketAuth(authData) {
 }
 
 export function SocketProvider({ children }) {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const socket = getSocket();
   const [isConnected, setIsConnected] = useState(() => (socket ? socket.connected : false));
+  const [connectionError, setConnectionError] = useState(null);
+  const [joinError, setJoinError] = useState(null);
 
   useEffect(() => {
     if (!socket) return;
@@ -55,6 +59,8 @@ export function SocketProvider({ children }) {
     const onConnect = () => {
       console.log('[Socket] Connected to server, socket ID:', socket.id);
       setIsConnected(true);
+      setConnectionError(null);
+      setJoinError(null);
     };
 
     const onDisconnect = (reason) => {
@@ -63,23 +69,46 @@ export function SocketProvider({ children }) {
     };
 
     const onConnectError = (err) => {
-      console.warn('[Socket] Connection error:', err.message);
+      const message = err?.message || 'Socket connection failed';
+      console.warn('[Socket] Connection error:', message);
       setIsConnected(false);
+      setConnectionError(message);
+    };
+
+    const onJoinError = (data) => {
+      const message = data?.error || 'Forbidden: Unable to join conversation room.';
+      console.warn('[Socket] Join error:', message);
+      setJoinError({ conversationId: data?.conversationId || null, error: message });
     };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
+    socket.on('join_error', onJoinError);
 
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
+      socket.off('join_error', onJoinError);
     };
   }, [socket]);
 
+  // Connect only after authentication; disconnect on logout
+  useEffect(() => {
+    if (!socket || authLoading) return;
+    if (isAuthenticated) {
+      updateSocketAuth(getStoredHandshakeAuth());
+      if (!socket.connected) {
+        socket.connect();
+      }
+    } else if (socket.connected) {
+      socket.disconnect();
+    }
+  }, [socket, isAuthenticated, authLoading]);
+
   return (
-    <SocketContext.Provider value={{ socket, isConnected, updateSocketAuth }}>
+    <SocketContext.Provider value={{ socket, isConnected, connectionError, joinError, updateSocketAuth }}>
       {children}
     </SocketContext.Provider>
   );

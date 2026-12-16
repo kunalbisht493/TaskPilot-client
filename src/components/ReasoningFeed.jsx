@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatIndianDate } from '../utils/dateUtils';
+import { isSafeHttpsUrl } from '../utils/urlSecurity';
+
+export { isSafeHttpsUrl };
 import { 
   CheckCircle2, 
   AlertCircle, 
@@ -71,32 +74,43 @@ function parseInline(str) {
       const linkMatch = token.match(/\[(.*?)\]\((.*?)\)/);
       if (linkMatch) {
         const linkLabel = cleanMarkdownArtifacts(linkMatch[1]);
+        const linkUrl = (linkMatch[2] || '').trim();
+        if (isSafeHttpsUrl(linkUrl)) {
+          parts.push(
+            <a
+              key={match.index}
+              href={linkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 underline font-medium break-all"
+            >
+              <span>{linkLabel}</span>
+              <ExternalLink className="w-2.5 h-2.5 inline" />
+            </a>
+          );
+        } else {
+          parts.push(linkLabel);
+        }
+      }
+    } else if (token.startsWith('https://')) {
+      if (isSafeHttpsUrl(token)) {
         parts.push(
           <a
             key={match.index}
-            href={linkMatch[2]}
+            href={token}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 underline font-medium break-all"
           >
-            <span>{linkLabel}</span>
+            <span>{token}</span>
             <ExternalLink className="w-2.5 h-2.5 inline" />
           </a>
         );
+      } else {
+        parts.push(token);
       }
-    } else if (token.startsWith('http://') || token.startsWith('https://')) {
-      parts.push(
-        <a
-          key={match.index}
-          href={token}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 underline font-medium break-all"
-        >
-          <span>{token}</span>
-          <ExternalLink className="w-2.5 h-2.5 inline" />
-        </a>
-      );
+    } else if (token.startsWith('http://')) {
+      parts.push(token);
     }
     lastIndex = regex.lastIndex;
   }

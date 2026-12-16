@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSocket } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
 import { agentApi } from '../api/agentApi';
 
 const SESSION_ID_KEY = 'taskpilot_session_id';
@@ -88,6 +89,7 @@ const safeRemoveStorage = (key) => {
 
 export function useAgentSession() {
   const { socket, updateSocketAuth } = useSocket();
+  const { registerSessionReset } = useAuth();
   const [sessionId, setSessionId] = useState(getOrGenerateSessionId);
   const [conversationId, setConversationId] = useState(getOrGenerateConversationId);
   const [steps, setSteps] = useState(() => safeGetStorage(STEPS_KEY, []));
@@ -144,7 +146,22 @@ export function useAgentSession() {
         updateSocketAuth({ conversationId, sessionId });
       }
       socket.emit('join_conversation', conversationId);
-      console.log('[Socket] Joined conversation room:', conversationId);
+    };
+
+    const handleJoinedRoom = (data) => {
+      if (data?.conversationId === conversationId) {
+        setError((prev) => (prev && prev.toLowerCase().includes('forbidden') ? null : prev));
+      }
+    };
+
+    const handleJoinError = (data) => {
+      const msg = data?.error || 'Unable to join conversation room.';
+      console.warn('[Socket] join_error:', msg);
+      if (!data?.conversationId || data.conversationId === conversationId) {
+        setIsExecuting(false);
+        setCurrentAction(null);
+        setError(msg);
+      }
     };
 
     // If socket is already connected, join immediately
@@ -154,9 +171,13 @@ export function useAgentSession() {
 
     // Always re-join on reconnect or connect
     socket.on('connect', joinRoom);
+    socket.on('joined_room', handleJoinedRoom);
+    socket.on('join_error', handleJoinError);
 
     return () => {
       socket.off('connect', joinRoom);
+      socket.off('joined_room', handleJoinedRoom);
+      socket.off('join_error', handleJoinError);
       if (socket.connected && conversationId) {
         socket.emit('leave_conversation', conversationId);
       }
@@ -168,7 +189,6 @@ export function useAgentSession() {
     if (!socket) return;
 
     const handleStep = (data) => {
-      console.log('[Socket] agent:step:', data);
       if (!data || data.type === 'agent_started') return;
 
       setSteps((prevSteps) => {
@@ -245,14 +265,12 @@ export function useAgentSession() {
     };
 
     const handleConfirmRequest = (data) => {
-      console.log('[Socket] agent:confirm_request:', data);
       setPendingConfirmation(data);
       setCurrentAction(null);
       setIsExecuting(false);
     };
 
     const handleComplete = (data) => {
-      console.log('[Socket] agent:complete:', data);
       setIsExecuting(false);
       setCurrentAction(null);
       setPendingConfirmation(null);
@@ -263,10 +281,11 @@ export function useAgentSession() {
     };
 
     const handleError = (data) => {
-      console.error('[Socket] agent:error:', data);
+      const msg = data?.message || data?.error || 'Agent execution failed';
+      console.error('[Socket] agent:error:', msg);
       setIsExecuting(false);
       setCurrentAction(null);
-      setError(data?.message || data?.error || 'Agent execution failed');
+      setError(msg);
     };
 
     socket.on('agent:step', handleStep);
@@ -293,7 +312,6 @@ export function useAgentSession() {
 
     try {
       const res = await agentApi.startTask({ goal, conversationId, sessionId });
-      console.log('Agent REST response:', res);
       
       if (res?.status === 'awaiting_confirmation') {
         const pending = res.pendingConfirmation || res.pendingAction || res.result?.pendingAction;
@@ -311,7 +329,7 @@ export function useAgentSession() {
         setSteps((prevSteps) => prevSteps.filter((s) => s.thought || s.tool || s.result));
       }
     } catch (err) {
-      console.error('Submit goal error:', err);
+      console.error('Submit goal error:', err?.message || 'Request failed');
       setError(err.message || 'Failed to start agent task');
       setIsExecuting(false);
       setCurrentAction(null);
@@ -333,7 +351,6 @@ export function useAgentSession() {
         sessionId,
       });
 
-      console.log('Confirmation REST response:', res);
       setPendingConfirmation(null);
 
       // Transition the write tool step to approved / rejected
@@ -369,7 +386,7 @@ export function useAgentSession() {
         setCurrentAction(null);
       }
     } catch (err) {
-      console.error('Confirm action error:', err);
+      console.error('Confirm action error:', err?.message || 'Request failed');
       setError(err.message || 'Failed to submit confirmation');
       setIsExecuting(false);
       setCurrentAction(null);
@@ -417,6 +434,15 @@ export function useAgentSession() {
     safeRemoveStorage(ACTIVE_GOAL_KEY);
     safeRemoveStorage(PENDING_CONF_KEY);
   };
+
+  const resetSessionRef = useRef(resetSession);
+  resetSessionRef.current = resetSession;
+
+  useEffect(() => {
+    if (!registerSessionReset) return;
+    registerSessionReset((options) => resetSessionRef.current(options));
+    return () => registerSessionReset(null);
+  }, [registerSessionReset]);
 
   return {
     sessionId,
