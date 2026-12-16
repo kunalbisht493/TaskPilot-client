@@ -23,6 +23,9 @@ Source of truth for server socket/HTTP behavior: [`SOCKET_CHANGES.md`](SOCKET_CH
 - `npm.cmd test` (`node --test tests/*.test.mjs`): **4/4 tests passed** (`purgeTaskpilotStorage`, `performLogout`, `isSafeHttpsUrl`, and `apiClient` `401`/`403`/`404`/`413`/`429` handling & `Retry-After`).
 - `npm.cmd run lint` (`oxlint`): **0 errors** (15 pre-existing/non-blocking warnings).
 - `npm.cmd run build` (`vite build`): **built** cleanly (`dist/`).
+- `npm.cmd test` (`node --test tests/*.test.mjs`): tests `purgeTaskpilotStorage`, `performLogout`, `isSafeHttpsUrl`, and `apiClient` (`401`/`403`/`404`/`413`/`429` handling & `Retry-After`).
+- `npm.cmd run lint` (`oxlint`): **0 errors** (15 pre-existing warnings).
+- `npm.cmd run build` (`vite build`): production bundle check.
 
 ## Known Limitations
 

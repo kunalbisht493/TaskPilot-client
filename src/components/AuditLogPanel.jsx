@@ -122,7 +122,7 @@ function getActionDisplay(log) {
 
 /**
  * Validates and extracts a legitimate Google Meet URL.
- * Only returns a URL if it explicitly starts with https://meet.google.com/ or http://meet.google.com/.
+ * Only returns a URL if it explicitly starts with https://meet.google.com/.
  * Never fabricates or guesses URLs.
  */
 function extractMeetUrl(log) {
@@ -141,7 +141,7 @@ function extractMeetUrl(log) {
     for (const c of candidates) {
         if (typeof c === 'string') {
             const trimmed = c.trim();
-            if (trimmed.startsWith('https://meet.google.com/') || trimmed.startsWith('http://meet.google.com/')) {
+            if (trimmed.startsWith('https://meet.google.com/')) {
                 return trimmed;
             }
         }
@@ -668,7 +668,7 @@ export function AuditLogPanel() {
         };
         socket.on('audit:new_log', handleNewLog);
         return () => { socket.off('audit:new_log', handleNewLog); };
-    }, [socket]);
+    }, [socket, isAuthenticated, user?.id]);
 
     const totalActions = stats?.totalActions ?? logs.length;
     const confirmedActions = stats?.confirmedActions ?? logs.filter((l) => l.confirmedByUser).length;

@@ -1,5 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { authApi } from '../api/authApi';
+import { setUnauthorizedHandler } from '../api/client';
+import { purgeTaskpilotStorage, performLogout, TASKPILOT_STORAGE_PREFIX } from '../utils/authStorage';
+
+export { purgeTaskpilotStorage, TASKPILOT_STORAGE_PREFIX };
 
 const AuthContext = createContext(null);
 
@@ -8,6 +12,21 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState(null);
   const [error, setError] = useState(null);
+  const sessionResetRef = useRef(null);
+
+  const registerSessionReset = useCallback((fn) => {
+    sessionResetRef.current = typeof fn === 'function' ? fn : null;
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setError('Your session has expired. Please sign in again.');
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, []);
 
   const fetchHealth = useCallback(async () => {
     try {
@@ -67,28 +86,11 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    try {
-      await authApi.logout();
-    } finally {
-      setUser(null);
-      if (typeof window !== 'undefined') {
-        const keys = [
-          'taskpilot_session_id',
-          'taskpilot_conversation_id',
-          'taskpilot_steps',
-          'taskpilot_final_answer',
-          'taskpilot_active_goal',
-          'taskpilot_pending_confirmation',
-        ];
-        keys.forEach((k) => {
-          try {
-            window.localStorage.removeItem(k);
-          } catch {
-            // ignore
-          }
-        });
-      }
-    }
+    await performLogout({
+      logoutRequest: () => authApi.logout(),
+      setUser,
+      resetSession: sessionResetRef.current,
+    });
   };
 
   return (
@@ -102,6 +104,7 @@ export function AuthProvider({ children }) {
         fetchHealth,
         demoLogin,
         logout,
+        registerSessionReset,
         isAuthenticated: !!user,
         isConnectedToCalendar: Boolean(user?.isConnectedToCalendar),
       }}
